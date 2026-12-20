@@ -4,13 +4,17 @@
 #include "RandomGenerator.hpp"
 
 #include <cstdint>
-#include <cstddef>
 
 namespace DungeonGenerator {
     namespace Options {
+        struct Dungeon {
+            std::uint8_t width;
+            std::uint8_t height;
+        };
+
         struct Partitioning {
-            uint8_t minRegionWidth;
-            uint8_t minRegionHeight;
+            std::uint8_t minRegionWidth;
+            std::uint8_t minRegionHeight;
 
             float minSplitRatio;
             float maxSplitRatio;
@@ -26,19 +30,42 @@ namespace DungeonGenerator {
             float maxDummyAreaRatio;
         };
 
-        struct Dungeon {
-            uint8_t width;
-            uint8_t height;
+        struct Room {
+            std::uint8_t minRoomWidth;
+            std::uint8_t minRoomHeight;
+
+            std::uint8_t minRectangleCount;
+            std::uint8_t maxRectangleCount;
+
+            float minRectangleSizeRatio;
+            float maxRectangleSizeRatio;
+
+            float organicFactor;
+
+            float automataFloorChance;
+            std::uint8_t automataIteration;
+        };
+
+        struct Obstacle {
+            float obstacleChance;
+            std::uint8_t maxObstacleCount;
+
+            float minObstacleSizeRatio;
+            float maxObstacleSizeRatio;
+
+            float organicFactor;
         };
 
         struct Generation {
+            Dungeon dungeonOptions;
             Partitioning partitioningOptions;
             Region regionOptions;
-            Dungeon dungeonOptions;
+            Room roomOptions;
+            Obstacle obstacleOptions;
         };
     }
 
-    enum class TileType : uint8_t {
+    enum class TileType : std::uint8_t {
         Wall,
         HardWall,
         RoomFloor,

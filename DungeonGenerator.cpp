@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <memory>
 #include <bitset>
+#include <cstdint>
+#include <cstddef>
 
 namespace DungeonGenerator {
     inline constexpr std::size_t MaxRegionCount = 256;
@@ -45,12 +47,14 @@ namespace DungeonGenerator {
                 );
         }
 
-        struct RoomRegion {
-            uint8_t top;
-            uint8_t left;
-            uint8_t bottom;
-            uint8_t right;
+        struct Rectangle {
+            std::uint8_t top;
+            std::uint8_t left;
+            std::uint8_t bottom;
+            std::uint8_t right;
         };
+
+        using RoomRegion = Rectangle;
 
         std::size_t generateRoomRegions(
             const Options::Dungeon& dungeonOptions,
@@ -70,8 +74,8 @@ namespace DungeonGenerator {
             *regionStackTop++ = RoomRegion{
                 0,
                 0,
-                static_cast<uint8_t>(rootHeight - 1),
-                static_cast<uint8_t>(rootWidth - 1)
+                static_cast<std::uint8_t>(rootHeight - 1),
+                static_cast<std::uint8_t>(rootWidth - 1)
             };
 
             while (regionStackTop != regionStack) {
@@ -109,7 +113,7 @@ namespace DungeonGenerator {
                     const int maxSplit = regionWidth - partitioningOptions.minRegionWidth;
 
                     const int leftWidth = std::clamp(rawSplit, minSplit, maxSplit);
-                    const uint8_t split = static_cast<uint8_t>(region.left + leftWidth - 1);
+                    const std::uint8_t split = static_cast<std::uint8_t>(region.left + leftWidth - 1);
 
                     *regionStackTop++ = RoomRegion{
                         region.top,
@@ -120,7 +124,7 @@ namespace DungeonGenerator {
 
                     *regionStackTop++ = RoomRegion{
                         region.top,
-                        static_cast<uint8_t>(split + 1),
+                        static_cast<std::uint8_t>(split + 1),
                         region.bottom,
                         region.right
                     };
@@ -131,7 +135,7 @@ namespace DungeonGenerator {
                     const int maxSplit = regionHeight - partitioningOptions.minRegionHeight;
 
                     const int topHeight = std::clamp(rawSplit, minSplit, maxSplit);
-                    const uint8_t split = static_cast<uint8_t>(region.top + topHeight - 1);
+                    const std::uint8_t split = static_cast<std::uint8_t>(region.top + topHeight - 1);
 
                     *regionStackTop++ = RoomRegion{
                         region.top,
@@ -141,7 +145,7 @@ namespace DungeonGenerator {
                     };
 
                     *regionStackTop++ = RoomRegion{
-                        static_cast<uint8_t>(split + 1),
+                        static_cast<std::uint8_t>(split + 1),
                         region.left,
                         region.bottom,
                         region.right
@@ -321,6 +325,45 @@ namespace DungeonGenerator {
 
             return dummyRegions;
         }
+    
+        struct MapView {
+            TileType* tiles;
+            std::size_t width;
+            std::size_t height;
+
+            TileType& at(std::size_t x, std::size_t y) const {
+                return tiles[y * width + x];
+            }
+        };
+
+        void placeRooms(
+            const Options::Room& roomOptions,
+            const RoomRegion* partitioning,
+            std::size_t regionCount,
+            const std::bitset<MaxRegionCount>& activeRegions,
+            const std::bitset<MaxRegionCount>& dummyRegions,
+            MapView dungeonMap,
+            RandomGenerator& randomGenerator
+        ) {
+            for (std::size_t i = 0; i < regionCount; ++i) {
+                if (!activeRegions[i]) {
+                    continue;
+                }
+
+                const RoomRegion currentRegion = partitioning[i];
+
+                if (dummyRegions[i]) {
+                    std::size_t dummyX = randomGenerator.next<std::size_t>(currentRegion.left, currentRegion.right - 1) + 2;
+                    std::size_t dummyY = randomGenerator.next<std::size_t>(currentRegion.top, currentRegion.bottom - 1) + 2;
+
+                    dungeonMap.at(dummyX, dummyY) = TileType::RoomFloor;
+
+                    continue;
+                }
+
+                // generate actual room
+            }
+        }
     }
 
     void generateDungeon(
@@ -340,20 +383,22 @@ namespace DungeonGenerator {
         }
 
         const std::size_t tileCount = width * height;
-        auto dungeonMap = std::make_unique<TileType[]>(tileCount);
+        auto dungeonMapData = std::make_unique<TileType[]>(tileCount);
 
-        auto tileAt = [map = dungeonMap.get(), width](std::size_t x, std::size_t y) -> TileType& {
-            return map[y * width + x];
+        MapView dungeonMap = {
+            dungeonMapData.get(),
+            width,
+            height
         };
 
         for (std::size_t x = 0; x < width; ++x) {
-            tileAt(x, 0) = TileType::HardWall;
-            tileAt(x, height - 1) = TileType::HardWall;
+            dungeonMap.at(x, 0) = TileType::HardWall;
+            dungeonMap.at(x, height - 1) = TileType::HardWall;
         }
 
         for (std::size_t y = 0; y < height; ++y) {
-            tileAt(0, y) = TileType::HardWall;
-            tileAt(width - 1, y) = TileType::HardWall;
+            dungeonMap.at(0, y) = TileType::HardWall;
+            dungeonMap.at(width - 1, y) = TileType::HardWall;
         }
 
         RoomRegion partitioning[MaxRegionCount];
@@ -400,6 +445,15 @@ namespace DungeonGenerator {
             regionCount,
             adjacencyList,
             adjacencyListOffsets,
+            randomGenerator
+        );
+
+        std::bitset<MaxRegionCount> dummyRegions = selectDummyRegions(
+            dungeonOptions,
+            regionOptions,
+            partitioning,
+            regionCount,
+            activeRegions,
             randomGenerator
         );
     }
