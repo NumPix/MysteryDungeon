@@ -5,7 +5,6 @@
 
 #include <cstdint>
 #include <cstddef>
-#include <memory>
 
 namespace DungeonGenerator {
     namespace Options {
