@@ -18,26 +18,25 @@ namespace DungeonGenerator {
             float maxStopSplitChance;
         };
 
+        struct Region {
+            float emptyChance;
+            float maxEmptyAreaRatio;
+
+            float dummyChance;
+            float maxDummyAreaRatio;
+        };
+
         struct Dungeon {
             uint8_t width;
             uint8_t height;
         };
+
+        struct Generation {
+            Partitioning partitioningOptions;
+            Region regionOptions;
+            Dungeon dungeonOptions;
+        };
     }
-
-    struct RoomRegion {
-        uint8_t top;
-        uint8_t left;
-        uint8_t bottom;
-        uint8_t right;
-    };
-
-    std::size_t generateRoomRegions(
-        const Options::Dungeon& dungeonOptions,
-        const Options::Partitioning& partitioningOptions,
-        RoomRegion* outRegions,
-        std::size_t maxRegions,
-        RandomGenerator& randomGenerator
-    );
 
     enum class TileType : uint8_t {
         Wall,
@@ -49,8 +48,7 @@ namespace DungeonGenerator {
     };
 
     void generateDungeon(
-        const Options::Dungeon& dungeonOptions,
-        const Options::Partitioning& partitioningOptions,
+        const Options::Generation& generationOptions,
         RandomGenerator& randomGenerator
     );
 }
