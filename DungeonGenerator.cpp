@@ -1,10 +1,12 @@
 #include "DungeonGenerator.h"
+#include "RandomGenerator.hpp"
 
 #include <algorithm>
 #include <memory>
 #include <bitset>
 #include <cstdint>
 #include <cstddef>
+#include <cmath>
 
 namespace DungeonGenerator {
     inline constexpr std::size_t MaxRegionCount = 256;
@@ -38,12 +40,27 @@ namespace DungeonGenerator {
                 );
         }
 
+        bool areOptionsValid(const Options::Room& roomOptions, const Options::Partitioning& partitioningOptions) {
+            return 
+                (
+                    (roomOptions.minRoomHeight <= partitioningOptions.minRegionHeight - 1) &&
+                    (roomOptions.minRoomWidth <= partitioningOptions.minRegionWidth - 1) &&
+                    (roomOptions.organicFactor >= 0 && roomOptions.organicFactor <= 1) &&
+                    (roomOptions.minRectangleCount > 0) &&
+                    (roomOptions.minRectangleSizeRatio > 0.f) &&
+                    (roomOptions.maxRectangleSizeRatio > 0.f) &&
+                    (roomOptions.minRectangleCount <= roomOptions.maxRectangleCount) &&
+                    (roomOptions.minRectangleSizeRatio <= roomOptions.maxRectangleSizeRatio)
+                );
+        }
+
         bool areOptionsValid(const Options::Generation& generationOptions) {
             return 
                 (
                     areOptionsValid(generationOptions.dungeonOptions) &&
                     areOptionsValid(generationOptions.partitioningOptions) &&
-                    areOptionsValid(generationOptions.regionOptions) 
+                    areOptionsValid(generationOptions.regionOptions) &&
+                    areOptionsValid(generationOptions.roomOptions, generationOptions.partitioningOptions)
                 );
         }
 
@@ -336,6 +353,437 @@ namespace DungeonGenerator {
             }
         };
 
+        void generateRoomRectangles(
+            const Options::Room& roomOptions,
+            const RoomRegion& region,
+            MapView dungeonMap,
+            RandomGenerator& randomGenerator
+        ) {
+            const int availableWidth = region.right - region.left;
+            const int availableHeight = region.bottom - region.top;
+        
+            const std::size_t rectangleCount = randomGenerator.next<std::size_t>(
+                roomOptions.minRectangleCount,
+                roomOptions.maxRectangleCount
+            );
+        
+            constexpr std::size_t rectangleArraySize = 256;
+            constexpr std::size_t maxRectanglePlacementIterations = 16;
+        
+            Rectangle rectangleArray[rectangleArraySize];
+            std::size_t generatedRectangleCount = 0;
+        
+            auto checkIntersection = [](
+                Rectangle rectangleA,
+                Rectangle rectangleB
+            ) -> bool {
+                return (
+                    rectangleA.left <= rectangleB.right &&
+                    rectangleA.right >= rectangleB.left &&
+                    rectangleA.top <= rectangleB.bottom &&
+                    rectangleA.bottom >= rectangleB.top
+                );
+            };
+        
+            auto checkInclusion = [](
+                Rectangle rectangleA,
+                Rectangle rectangleB
+            ) -> bool {
+                return (
+                    rectangleA.left >= rectangleB.left &&
+                    rectangleA.right <= rectangleB.right &&
+                    rectangleA.top >= rectangleB.top &&
+                    rectangleA.bottom <= rectangleB.bottom
+                );
+            };
+        
+            auto isRectangleValid = [&](Rectangle candidateRect) -> bool {
+                if (generatedRectangleCount == 0) {
+                    return true;
+                }
+        
+                bool intersectionFound = false;
+        
+                for (std::size_t i = 0; i < generatedRectangleCount; ++i) {
+                    if (checkInclusion(candidateRect, rectangleArray[i])) {
+                        return false;
+                    }
+        
+                    if (checkIntersection(candidateRect, rectangleArray[i])) {
+                        intersectionFound = true;
+                    }
+                }
+        
+                return intersectionFound;
+            };
+        
+            auto makeRectangle = [](
+                int x,
+                int y,
+                int width,
+                int height
+            ) -> Rectangle {
+                return Rectangle{
+                    static_cast<std::uint8_t>(y),
+                    static_cast<std::uint8_t>(x),
+                    static_cast<std::uint8_t>(y + height - 1),
+                    static_cast<std::uint8_t>(x + width - 1)
+                };
+            };
+        
+            for (std::size_t i = 0; i < rectangleCount; ++i) {
+                const float rectangleWidthRatio = randomGenerator.next<float>(
+                    roomOptions.minRectangleSizeRatio,
+                    roomOptions.maxRectangleSizeRatio
+                );
+        
+                const float rectangleHeightRatio = randomGenerator.next<float>(
+                    roomOptions.minRectangleSizeRatio,
+                    roomOptions.maxRectangleSizeRatio
+                );
+        
+                const int rectangleWidth = std::clamp(
+                    static_cast<int>(availableWidth * rectangleWidthRatio + 0.5f),
+                    static_cast<int>(roomOptions.minRectangleWidth),
+                    availableWidth
+                );
+        
+                const int rectangleHeight = std::clamp(
+                    static_cast<int>(availableHeight * rectangleHeightRatio + 0.5f),
+                    static_cast<int>(roomOptions.minRectangleHeight),
+                    availableHeight
+                );
+        
+                const int maxPositionX = region.right - rectangleWidth;
+                const int maxPositionY = region.bottom - rectangleHeight;
+        
+                bool successfullyPlaced = false;
+        
+                for (
+                    std::size_t attempt = 0;
+                    attempt < maxRectanglePlacementIterations;
+                    ++attempt
+                ) {
+                    const int positionX = randomGenerator.next<int>(
+                        region.left,
+                        maxPositionX
+                    );
+        
+                    const int positionY = randomGenerator.next<int>(
+                        region.top,
+                        maxPositionY
+                    );
+        
+                    const Rectangle candidateRect = makeRectangle(
+                        positionX,
+                        positionY,
+                        rectangleWidth,
+                        rectangleHeight
+                    );
+        
+                    if (isRectangleValid(candidateRect)) {
+                        rectangleArray[generatedRectangleCount++] = candidateRect;
+                        successfullyPlaced = true;
+                        break;
+                    }
+                }
+        
+                if (successfullyPlaced) {
+                    continue;
+                }
+        
+                for (int x = region.left; x <= maxPositionX; ++x) {
+                    for (int y = region.top; y <= maxPositionY; ++y) {
+                        const Rectangle candidateRect = makeRectangle(
+                            x,
+                            y,
+                            rectangleWidth,
+                            rectangleHeight
+                        );
+        
+                        if (isRectangleValid(candidateRect)) {
+                            rectangleArray[generatedRectangleCount++] = candidateRect;
+                            successfullyPlaced = true;
+                            break;
+                        }
+                    }
+        
+                    if (successfullyPlaced) {
+                        break;
+                    }
+                }
+            }
+        
+            for (std::size_t i = 0; i < generatedRectangleCount; ++i) {
+                Rectangle rect = rectangleArray[i];
+
+                for (std::size_t y = rect.top; y <= rect.bottom; ++y) {
+                    for (std::size_t x = rect.left; x <= rect.right; ++x) {
+                        dungeonMap.at(x + 2, y + 2) = TileType::RoomFloor;
+                    }
+                }
+            }
+        }
+
+        void applyRoomOrganicFactor(
+            const Options::Room& roomOptions,
+            const RoomRegion& region,
+            MapView dungeonMap,
+            RandomGenerator& randomGenerator
+        ) {
+            if (roomOptions.organicFactor == 0.f) {
+                return;
+            }
+
+            const int availableWidth = region.right - region.left;
+            const int availableHeight = region.bottom - region.top;
+
+            auto tileBufferData = std::make_unique<TileType[]>(availableWidth * availableHeight);
+            MapView tileBuffer = {
+                tileBufferData.get(),
+                static_cast<std::size_t>(availableWidth),
+                static_cast<std::size_t>(availableHeight)
+            };
+
+            auto smoothingStep = [&]() {
+                for (int y = 0; y < availableHeight; ++y) {
+                    for (int x = 0; x < availableWidth; ++x) {
+                        int neighbourFloorCount = 0;
+
+                        for (int dy = -1; dy <= 1; ++dy) {
+                            for (int dx = -1; dx <= 1; ++dx) {
+                                if (dx == 0 && dy == 0) {
+                                    continue;
+                                }
+
+                                int neighbourX = x + dx;
+                                int neighbourY = y + dy;
+
+                                if (
+                                    neighbourX < 0 || 
+                                    neighbourY < 0 || 
+                                    neighbourX >= availableWidth || 
+                                    neighbourY >= availableHeight
+                                ) {
+                                    continue;
+                                }
+
+                                if (dungeonMap.at(
+                                        region.left + static_cast<std::size_t>(neighbourX) + 2,
+                                        region.top + static_cast<std::size_t>(neighbourY) + 2
+                                    ) == TileType::RoomFloor
+                                ) {
+                                    ++neighbourFloorCount;
+                                }   
+                            }
+                        }
+
+                        if (neighbourFloorCount <= 3) {
+                            tileBuffer.at(
+                                static_cast<std::size_t>(x),
+                                static_cast<std::size_t>(y)
+                            ) = TileType::Wall;
+                        } else if (neighbourFloorCount >= 5) {
+                            tileBuffer.at(
+                                static_cast<std::size_t>(x),
+                                static_cast<std::size_t>(y)
+                            ) = TileType::RoomFloor;
+                        } else {
+                            tileBuffer.at(
+                                static_cast<std::size_t>(x),
+                                static_cast<std::size_t>(y)
+                            ) = dungeonMap.at(
+                                static_cast<std::size_t>(region.left + x + 2),
+                                static_cast<std::size_t>(region.top + y + 2)
+                            );
+                        }
+                    }
+                }
+
+                for (int y = 0; y < availableHeight; ++y) {
+                    for (int x = 0; x < availableWidth; ++x) {
+                        dungeonMap.at(
+                            static_cast<std::size_t>(region.left + x + 2),
+                            static_cast<std::size_t>(region.top + y + 2)
+                        ) = tileBuffer.at(
+                            static_cast<std::size_t>(x),
+                            static_cast<std::size_t>(y)
+                        );
+                    }
+                }
+            };
+
+            const float floorTileProbability = .65f + .07f * (roomOptions.organicFactor * roomOptions.organicFactor);
+
+            for (std::size_t y = region.top; y < region.top + availableHeight; ++y) {
+                for (std::size_t x = region.left; x < region.left + availableWidth; ++x) {
+                    if (randomGenerator.next<float>() < roomOptions.organicFactor) {
+                        if (randomGenerator.next<float>() < floorTileProbability) {
+                            dungeonMap.at(x + 2, y + 2) = TileType::RoomFloor;
+                        } else {
+                            dungeonMap.at(x + 2, y + 2) = TileType::Wall;
+                        }
+                    }
+                }
+            }
+
+            for (int _ = 0; _ < static_cast<int>(std::ceil(3 * roomOptions.organicFactor)); ++_) {
+                smoothingStep();
+            }
+
+
+            int currentComponent = 1;
+            int maxComponentSize = 0;
+            int maxComponent = -1;
+            
+            auto componentBuffer = std::make_unique<std::uint16_t[]>(availableWidth * availableHeight);
+            auto fillStack = std::make_unique<std::uint16_t[]>(availableWidth * availableHeight);
+            
+            auto floodFill = [&](std::size_t x, std::size_t y, TileType targetType) -> int {
+                std::uint16_t* fillStackTop = fillStack.get();
+            
+                int componentSize = 1;
+            
+                componentBuffer[y * availableWidth + x] = static_cast<std::uint16_t>(currentComponent);
+                *fillStackTop++ = static_cast<std::uint16_t>(y * availableWidth + x);
+            
+                constexpr int dx[] = {1, 0, -1, 0};
+                constexpr int dy[] = {0, 1, 0, -1};
+            
+                while (fillStackTop != fillStack.get()) {
+                    const std::size_t current = *--fillStackTop;
+            
+                    const int currentX = static_cast<int>(current % availableWidth);
+                    const int currentY = static_cast<int>(current / availableWidth);
+            
+                    for (int i = 0; i < 4; ++i) {
+                        const int neighbourX = currentX + dx[i];
+                        const int neighbourY = currentY + dy[i];
+            
+                        if (
+                            neighbourX < 0 ||
+                            neighbourY < 0 ||
+                            neighbourX >= availableWidth ||
+                            neighbourY >= availableHeight
+                        ) {
+                            continue;
+                        }
+            
+                        if (dungeonMap.at(
+                            region.left + neighbourX + 2,
+                            region.top + neighbourY + 2
+                        ) != targetType) {
+                            continue;
+                        }
+            
+                        const std::size_t neighbourIndex = neighbourY * availableWidth + neighbourX;
+            
+                        if (componentBuffer[neighbourIndex] != 0) {
+                            continue;
+                        }
+            
+                        componentBuffer[neighbourIndex] = static_cast<std::uint16_t>(currentComponent);
+                        *fillStackTop++ = static_cast<std::uint16_t>(neighbourIndex);
+            
+                        ++componentSize;
+                    }
+                }
+            
+                return componentSize;
+            };
+
+            for (std::size_t y = 0; y < availableHeight; ++y) {
+                for (std::size_t x = 0; x < availableWidth; ++x) {
+                    if (dungeonMap.at(x + region.left + 2, y + region.top + 2) == TileType::RoomFloor) {
+                        if (componentBuffer[y * availableWidth + x] > 0) {
+                            continue;
+                        }
+
+                        const int componentSize = floodFill(x, y, TileType::RoomFloor);
+
+                        if (componentSize > maxComponentSize) {
+                            maxComponentSize = componentSize;
+                            maxComponent = currentComponent;
+                        }
+
+                        ++currentComponent;
+                    }
+                }
+            }
+
+            const bool useFallback = maxComponentSize < roomOptions.minRoomWidth * roomOptions.minRoomHeight;
+            const bool clipCorners = availableWidth * availableHeight - 4 >= roomOptions.minRoomWidth * roomOptions.minRoomHeight;
+
+            for (std::size_t y = 0; y < availableHeight; ++y) {
+                for (std::size_t x = 0; x < availableWidth; ++x) {
+                    if (useFallback) {
+                        const bool isCorner = (x == 0 || x == availableWidth - 1) && (y == 0 || y == availableHeight - 1);
+                        dungeonMap.at(x + region.left + 2, y + region.top + 2) = isCorner && clipCorners ? TileType::Wall : TileType::RoomFloor;
+                    } else if (componentBuffer[y * availableWidth + x] != maxComponent) {
+                        dungeonMap.at(x + region.left + 2, y + region.top + 2) = TileType::Wall;
+                    }
+                }
+            }
+
+            for (std::size_t i = 0; i < availableWidth * availableHeight; ++i) {
+                componentBuffer[i] = 0;
+            }
+
+            for (std::size_t y = 0; y < availableHeight; ++y) {
+                for (std::size_t x = 0; x <= availableWidth - 1; x += availableWidth - 1) {
+                    if (dungeonMap.at(x + region.left + 2, y + region.top + 2) == TileType::Wall) {
+                        if (componentBuffer[y * availableWidth + x] > 0) {
+                            continue;
+                        }
+
+                        floodFill(x, y, TileType::Wall);
+                    }
+                }
+            }
+
+            for (std::size_t x = 0; x < availableWidth; ++x) {
+                for (std::size_t y = 0; y <= availableHeight - 1; y += availableHeight - 1) {
+                    if (dungeonMap.at(x + region.left + 2, y + region.top + 2) == TileType::Wall) {
+                        if (componentBuffer[y * availableWidth + x] > 0) {
+                            continue;
+                        }
+
+                        floodFill(x, y, TileType::Wall);
+                    }
+                }
+            }
+
+            for (std::size_t y = 0; y < availableHeight; ++y) {
+                for (std::size_t x = 0; x < availableWidth; ++x) {
+                    if (componentBuffer[y * availableWidth + x] == 0) {
+                        dungeonMap.at(x + region.left + 2, y + region.top + 2) = TileType::RoomFloor;
+                    }
+                }
+            }
+        }
+
+        void generateRoom(
+            const Options::Room& roomOptions,
+            const RoomRegion& region,
+            MapView dungeonMap,
+            RandomGenerator& randomGenerator
+        ) {
+            generateRoomRectangles(
+                roomOptions,
+                region,
+                dungeonMap,
+                randomGenerator
+            );
+
+            applyRoomOrganicFactor(
+                roomOptions,
+                region,
+                dungeonMap,
+                randomGenerator
+            );
+        }
+
+
         void placeRooms(
             const Options::Room& roomOptions,
             const RoomRegion* partitioning,
@@ -361,7 +809,12 @@ namespace DungeonGenerator {
                     continue;
                 }
 
-                // generate actual room
+                generateRoom(
+                    roomOptions,
+                    currentRegion,
+                    dungeonMap,
+                    randomGenerator
+                );
             }
         }
     }
@@ -373,6 +826,7 @@ namespace DungeonGenerator {
         const Options::Dungeon dungeonOptions = generationOptions.dungeonOptions;
         const Options::Partitioning partitioningOptions = generationOptions.partitioningOptions;
         const Options::Region regionOptions = generationOptions.regionOptions;
+        const Options::Room roomOptions = generationOptions.roomOptions;
 
         const std::size_t width = dungeonOptions.width;
         const std::size_t height = dungeonOptions.height;
@@ -427,8 +881,15 @@ namespace DungeonGenerator {
                 const RoomRegion& regionA = partitioning[i];
                 const RoomRegion& regionB = partitioning[j];
 
-                const bool verticallyAdjacent = (std::max(regionA.left, regionB.left) <= std::min(regionA.right, regionB.right)) && (regionA.bottom + 1 == regionB.top || regionB.bottom + 1 == regionA.top);
-                const bool horizontallyAdjacent = (std::max(regionA.top, regionB.top) <= std::min(regionA.bottom, regionB.bottom)) && (regionA.right + 1 == regionB.left || regionB.right + 1 == regionA.left);
+                const bool verticallyAdjacent = (
+                    std::max(regionA.left, regionB.left) <= std::min(regionA.right, regionB.right)) && 
+                    (regionA.bottom + 1 == regionB.top || regionB.bottom + 1 == regionA.top
+                );
+
+                const bool horizontallyAdjacent = (
+                    std::max(regionA.top, regionB.top) <= std::min(regionA.bottom, regionB.bottom)) && 
+                    (regionA.right + 1 == regionB.left || regionB.right + 1 == regionA.left
+                );
 
                 if (verticallyAdjacent || horizontallyAdjacent) {
                     *adjacencyListTop++ = j;
@@ -454,6 +915,16 @@ namespace DungeonGenerator {
             partitioning,
             regionCount,
             activeRegions,
+            randomGenerator
+        );
+
+        placeRooms(
+            roomOptions,
+            partitioning,
+            regionCount,
+            activeRegions,
+            dummyRegions,
+            dungeonMap,
             randomGenerator
         );
     }

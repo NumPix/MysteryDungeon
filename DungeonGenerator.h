@@ -40,10 +40,10 @@ namespace DungeonGenerator {
             float minRectangleSizeRatio;
             float maxRectangleSizeRatio;
 
-            float organicFactor;
+            std::uint8_t minRectangleWidth;
+            std::uint8_t minRectangleHeight;
 
-            float automataFloorChance;
-            std::uint8_t automataIteration;
+            float organicFactor;
         };
 
         struct Obstacle {
