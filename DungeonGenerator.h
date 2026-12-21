@@ -10,6 +10,9 @@ namespace DungeonGenerator {
         struct Dungeon {
             std::uint8_t width;
             std::uint8_t height;
+
+            std::uint8_t outerWallThickness = 2;
+            std::uint8_t interRegionPadding = 1;
         };
 
         struct Partitioning {

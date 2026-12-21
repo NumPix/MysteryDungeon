@@ -15,16 +15,18 @@ namespace DungeonGenerator {
         bool areOptionsValid(const Options::Dungeon& dungeonOptions) {
             return 
                 (
-                    dungeonOptions.height > 4 &&
-                    dungeonOptions.width > 4
+                    dungeonOptions.outerWallThickness >= 1 &&
+                    dungeonOptions.interRegionPadding >= 1 &&
+                    dungeonOptions.height > 2 * dungeonOptions.outerWallThickness &&
+                    dungeonOptions.width > 2 * dungeonOptions.outerWallThickness
                 );
         }
 
-        bool areOptionsValid(const Options::Partitioning& partitioningOptions) {
+        bool areOptionsValid(const Options::Partitioning& partitioningOptions, const Options::Dungeon& dungeonOptions) {
             return 
                 (
-                    partitioningOptions.minRegionWidth > 0 &&
-                    partitioningOptions.minRegionHeight > 0 &&
+                    partitioningOptions.minRegionWidth > dungeonOptions.interRegionPadding &&
+                    partitioningOptions.minRegionHeight > dungeonOptions.interRegionPadding &&
                     (partitioningOptions.maxStopSplitChance >= 0 && partitioningOptions.maxStopSplitChance <= 1) &&
                     (partitioningOptions.maxSplitRatio >= 0 && partitioningOptions.maxSplitRatio <= 1) &&
                     (partitioningOptions.minSplitRatio >= 0 && partitioningOptions.minSplitRatio <= 1) &&
@@ -40,11 +42,18 @@ namespace DungeonGenerator {
                 );
         }
 
-        bool areOptionsValid(const Options::Room& roomOptions, const Options::Partitioning& partitioningOptions) {
-            return 
+        bool areOptionsValid(const Options::Room& roomOptions, const Options::Partitioning& partitioningOptions, const Options::Dungeon& dungeonOptions) {
+            const int availableWidth = partitioningOptions.minRegionWidth - dungeonOptions.interRegionPadding;
+            const int availableHeight = partitioningOptions.minRegionHeight - dungeonOptions.interRegionPadding;
+
+            return
                 (
-                    (roomOptions.minRoomHeight <= partitioningOptions.minRegionHeight - 1) &&
-                    (roomOptions.minRoomWidth <= partitioningOptions.minRegionWidth - 1) &&
+                    roomOptions.minRoomHeight <= availableHeight &&
+                    roomOptions.minRoomWidth <= availableWidth &&
+                    roomOptions.minRectangleHeight <= availableHeight &&
+                    roomOptions.minRectangleWidth <= availableWidth &&
+                    // The organic perimeter scans advance by dimension - 1.
+                    (roomOptions.organicFactor == 0.f || (availableWidth >= 2 && availableHeight >= 2)) &&
                     (roomOptions.organicFactor >= 0 && roomOptions.organicFactor <= 1) &&
                     (roomOptions.minRectangleCount > 0) &&
                     (roomOptions.minRectangleSizeRatio > 0.f) &&
@@ -58,9 +67,11 @@ namespace DungeonGenerator {
             return 
                 (
                     areOptionsValid(generationOptions.dungeonOptions) &&
-                    areOptionsValid(generationOptions.partitioningOptions) &&
+                    areOptionsValid(generationOptions.partitioningOptions, generationOptions.dungeonOptions) &&
+                    generationOptions.dungeonOptions.width - 2 * generationOptions.dungeonOptions.outerWallThickness >= generationOptions.partitioningOptions.minRegionWidth &&
+                    generationOptions.dungeonOptions.height - 2 * generationOptions.dungeonOptions.outerWallThickness >= generationOptions.partitioningOptions.minRegionHeight &&
                     areOptionsValid(generationOptions.regionOptions) &&
-                    areOptionsValid(generationOptions.roomOptions, generationOptions.partitioningOptions)
+                    areOptionsValid(generationOptions.roomOptions, generationOptions.partitioningOptions, generationOptions.dungeonOptions)
                 );
         }
 
@@ -85,8 +96,8 @@ namespace DungeonGenerator {
             RoomRegion* regionStackTop = regionStack;
             std::size_t regionCount = 0;
 
-            const int rootWidth = dungeonOptions.width - 4;
-            const int rootHeight = dungeonOptions.height - 4;
+            const int rootWidth = dungeonOptions.width - 2 * dungeonOptions.outerWallThickness;
+            const int rootHeight = dungeonOptions.height - 2 * dungeonOptions.outerWallThickness;
 
             *regionStackTop++ = RoomRegion{
                 0,
@@ -248,8 +259,8 @@ namespace DungeonGenerator {
             const std::uint16_t* adjacencyListOffsets,
             RandomGenerator& randomGenerator
         ) {
-            const int mapWidth = dungeonOptions.width - 4;
-            const int mapHeight = dungeonOptions.height - 4;
+            const int mapWidth = dungeonOptions.width - 2 * dungeonOptions.outerWallThickness;
+            const int mapHeight = dungeonOptions.height - 2 * dungeonOptions.outerWallThickness;
 
             std::bitset<MaxRegionCount> activeRegions;
             for (std::size_t i = 0; i < regionCount; ++i) {
@@ -304,8 +315,8 @@ namespace DungeonGenerator {
                 return dummyRegions;
             }
 
-            const int mapWidth = dungeonOptions.width - 4;
-            const int mapHeight = dungeonOptions.height - 4;
+            const int mapWidth = dungeonOptions.width - 2 * dungeonOptions.outerWallThickness;
+            const int mapHeight = dungeonOptions.height - 2 * dungeonOptions.outerWallThickness;
 
             int maxArea = 0;
             std::size_t maxAreaRegion;
@@ -359,8 +370,8 @@ namespace DungeonGenerator {
             MapView dungeonMap,
             RandomGenerator& randomGenerator
         ) {
-            const int availableWidth = region.right - region.left;
-            const int availableHeight = region.bottom - region.top;
+            const int availableWidth = region.right - region.left + 1;
+            const int availableHeight = region.bottom - region.top + 1;
         
             const std::size_t rectangleCount = randomGenerator.next<std::size_t>(
                 roomOptions.minRectangleCount,
@@ -454,8 +465,8 @@ namespace DungeonGenerator {
                     availableHeight
                 );
         
-                const int maxPositionX = region.right - rectangleWidth;
-                const int maxPositionY = region.bottom - rectangleHeight;
+                const int maxPositionX = region.right - rectangleWidth + 1;
+                const int maxPositionY = region.bottom - rectangleHeight + 1;
         
                 bool successfullyPlaced = false;
         
@@ -519,7 +530,7 @@ namespace DungeonGenerator {
 
                 for (std::size_t y = rect.top; y <= rect.bottom; ++y) {
                     for (std::size_t x = rect.left; x <= rect.right; ++x) {
-                        dungeonMap.at(x + 2, y + 2) = TileType::RoomFloor;
+                        dungeonMap.at(x, y) = TileType::RoomFloor;
                     }
                 }
             }
@@ -535,8 +546,8 @@ namespace DungeonGenerator {
                 return;
             }
 
-            const int availableWidth = region.right - region.left;
-            const int availableHeight = region.bottom - region.top;
+            const int availableWidth = region.right - region.left + 1;
+            const int availableHeight = region.bottom - region.top + 1;
 
             auto tileBufferData = std::make_unique<TileType[]>(availableWidth * availableHeight);
             MapView tileBuffer = {
@@ -569,8 +580,8 @@ namespace DungeonGenerator {
                                 }
 
                                 if (dungeonMap.at(
-                                        region.left + static_cast<std::size_t>(neighbourX) + 2,
-                                        region.top + static_cast<std::size_t>(neighbourY) + 2
+                                        region.left + static_cast<std::size_t>(neighbourX),
+                                        region.top + static_cast<std::size_t>(neighbourY)
                                     ) == TileType::RoomFloor
                                 ) {
                                     ++neighbourFloorCount;
@@ -593,8 +604,8 @@ namespace DungeonGenerator {
                                 static_cast<std::size_t>(x),
                                 static_cast<std::size_t>(y)
                             ) = dungeonMap.at(
-                                static_cast<std::size_t>(region.left + x + 2),
-                                static_cast<std::size_t>(region.top + y + 2)
+                                static_cast<std::size_t>(region.left + x),
+                                static_cast<std::size_t>(region.top + y)
                             );
                         }
                     }
@@ -603,8 +614,8 @@ namespace DungeonGenerator {
                 for (int y = 0; y < availableHeight; ++y) {
                     for (int x = 0; x < availableWidth; ++x) {
                         dungeonMap.at(
-                            static_cast<std::size_t>(region.left + x + 2),
-                            static_cast<std::size_t>(region.top + y + 2)
+                            static_cast<std::size_t>(region.left + x),
+                            static_cast<std::size_t>(region.top + y)
                         ) = tileBuffer.at(
                             static_cast<std::size_t>(x),
                             static_cast<std::size_t>(y)
@@ -619,9 +630,9 @@ namespace DungeonGenerator {
                 for (std::size_t x = region.left; x < region.left + availableWidth; ++x) {
                     if (randomGenerator.next<float>() < roomOptions.organicFactor) {
                         if (randomGenerator.next<float>() < floorTileProbability) {
-                            dungeonMap.at(x + 2, y + 2) = TileType::RoomFloor;
+                            dungeonMap.at(x, y) = TileType::RoomFloor;
                         } else {
-                            dungeonMap.at(x + 2, y + 2) = TileType::Wall;
+                            dungeonMap.at(x, y) = TileType::Wall;
                         }
                     }
                 }
@@ -670,8 +681,8 @@ namespace DungeonGenerator {
                         }
             
                         if (dungeonMap.at(
-                            region.left + neighbourX + 2,
-                            region.top + neighbourY + 2
+                            region.left + neighbourX,
+                            region.top + neighbourY
                         ) != targetType) {
                             continue;
                         }
@@ -694,7 +705,7 @@ namespace DungeonGenerator {
 
             for (std::size_t y = 0; y < availableHeight; ++y) {
                 for (std::size_t x = 0; x < availableWidth; ++x) {
-                    if (dungeonMap.at(x + region.left + 2, y + region.top + 2) == TileType::RoomFloor) {
+                    if (dungeonMap.at(x + region.left, y + region.top) == TileType::RoomFloor) {
                         if (componentBuffer[y * availableWidth + x] > 0) {
                             continue;
                         }
@@ -718,9 +729,9 @@ namespace DungeonGenerator {
                 for (std::size_t x = 0; x < availableWidth; ++x) {
                     if (useFallback) {
                         const bool isCorner = (x == 0 || x == availableWidth - 1) && (y == 0 || y == availableHeight - 1);
-                        dungeonMap.at(x + region.left + 2, y + region.top + 2) = isCorner && clipCorners ? TileType::Wall : TileType::RoomFloor;
+                        dungeonMap.at(x + region.left, y + region.top) = isCorner && clipCorners ? TileType::Wall : TileType::RoomFloor;
                     } else if (componentBuffer[y * availableWidth + x] != maxComponent) {
-                        dungeonMap.at(x + region.left + 2, y + region.top + 2) = TileType::Wall;
+                        dungeonMap.at(x + region.left, y + region.top) = TileType::Wall;
                     }
                 }
             }
@@ -731,7 +742,7 @@ namespace DungeonGenerator {
 
             for (std::size_t y = 0; y < availableHeight; ++y) {
                 for (std::size_t x = 0; x <= availableWidth - 1; x += availableWidth - 1) {
-                    if (dungeonMap.at(x + region.left + 2, y + region.top + 2) == TileType::Wall) {
+                    if (dungeonMap.at(x + region.left, y + region.top) == TileType::Wall) {
                         if (componentBuffer[y * availableWidth + x] > 0) {
                             continue;
                         }
@@ -743,7 +754,7 @@ namespace DungeonGenerator {
 
             for (std::size_t x = 0; x < availableWidth; ++x) {
                 for (std::size_t y = 0; y <= availableHeight - 1; y += availableHeight - 1) {
-                    if (dungeonMap.at(x + region.left + 2, y + region.top + 2) == TileType::Wall) {
+                    if (dungeonMap.at(x + region.left, y + region.top) == TileType::Wall) {
                         if (componentBuffer[y * availableWidth + x] > 0) {
                             continue;
                         }
@@ -756,7 +767,7 @@ namespace DungeonGenerator {
             for (std::size_t y = 0; y < availableHeight; ++y) {
                 for (std::size_t x = 0; x < availableWidth; ++x) {
                     if (componentBuffer[y * availableWidth + x] == 0) {
-                        dungeonMap.at(x + region.left + 2, y + region.top + 2) = TileType::RoomFloor;
+                        dungeonMap.at(x + region.left, y + region.top) = TileType::RoomFloor;
                     }
                 }
             }
@@ -785,6 +796,7 @@ namespace DungeonGenerator {
 
 
         void placeRooms(
+            const Options::Dungeon& dungeonOptions,
             const Options::Room& roomOptions,
             const RoomRegion* partitioning,
             std::size_t regionCount,
@@ -798,11 +810,17 @@ namespace DungeonGenerator {
                     continue;
                 }
 
-                const RoomRegion currentRegion = partitioning[i];
+                const RoomRegion& region = partitioning[i];
+                const RoomRegion currentRegion{
+                    static_cast<std::uint8_t>(region.top + dungeonOptions.outerWallThickness),
+                    static_cast<std::uint8_t>(region.left + dungeonOptions.outerWallThickness),
+                    static_cast<std::uint8_t>(region.bottom + dungeonOptions.outerWallThickness - dungeonOptions.interRegionPadding),
+                    static_cast<std::uint8_t>(region.right + dungeonOptions.outerWallThickness - dungeonOptions.interRegionPadding)
+                };
 
                 if (dummyRegions[i]) {
-                    std::size_t dummyX = randomGenerator.next<std::size_t>(currentRegion.left, currentRegion.right - 1) + 2;
-                    std::size_t dummyY = randomGenerator.next<std::size_t>(currentRegion.top, currentRegion.bottom - 1) + 2;
+                    std::size_t dummyX = randomGenerator.next<std::size_t>(currentRegion.left, currentRegion.right);
+                    std::size_t dummyY = randomGenerator.next<std::size_t>(currentRegion.top, currentRegion.bottom);
 
                     dungeonMap.at(dummyX, dummyY) = TileType::RoomFloor;
 
@@ -919,6 +937,7 @@ namespace DungeonGenerator {
         );
 
         placeRooms(
+            dungeonOptions,
             roomOptions,
             partitioning,
             regionCount,
