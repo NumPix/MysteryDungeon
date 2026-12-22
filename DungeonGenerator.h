@@ -11,7 +11,7 @@ namespace DungeonGenerator {
             std::uint8_t width;
             std::uint8_t height;
 
-            std::uint8_t outerWallThickness = 2;
+            std::uint8_t outerWallThickness = 2; 
             std::uint8_t interRegionPadding = 1;
         };
 
@@ -34,8 +34,7 @@ namespace DungeonGenerator {
         };
 
         struct Room {
-            std::uint8_t minRoomWidth;
-            std::uint8_t minRoomHeight;
+            std::uint16_t minRoomArea;
 
             std::uint8_t minRectangleCount;
             std::uint8_t maxRectangleCount;
@@ -50,13 +49,17 @@ namespace DungeonGenerator {
         };
 
         struct Obstacle {
-            float obstacleChance;
-            std::uint8_t maxObstacleCount;
+            float obstacleChance = 0.f;
+            float obstacleAreaRatio = 0.f;
 
-            float minObstacleSizeRatio;
-            float maxObstacleSizeRatio;
+            std::uint16_t minObstacleArea = 4;
+            std::uint8_t maxObstacleCount = 4;
 
-            float organicFactor;
+            float minObstacleAllocationRatio = 0.f;
+            float maxObstacleAllocationRatio = 1.f;
+
+            float organicFactor = 1.f;
+            float terrainObstacleChance = 0.f;
         };
 
         struct Generation {
@@ -73,7 +76,8 @@ namespace DungeonGenerator {
         HardWall,
         RoomFloor,
         TunnelFloor,
-        Obstacle,
+        WallObstacle,
+        TerrainObstacle,
         Terrain
     };
 
