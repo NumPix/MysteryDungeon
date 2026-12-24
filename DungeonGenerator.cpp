@@ -590,37 +590,21 @@ namespace DungeonGenerator {
                     for (int x = 0; x < regionWidth; ++x) {
                         int neighbourFloorCount = 0;
 
+                        const TileType* center = &dungeonMap.at(
+                            region.left + x,
+                            region.top + y
+                        );
+                        
                         for (int dy = -1; dy <= 1; ++dy) {
-                            for (int dx = -1; dx <= 1; ++dx) {
-                                if (dx == 0 && dy == 0) {
-                                    continue;
-                                }
-
-                                const int neighbourX = x + dx; 
-                                const int neighbourY = y + dy; 
-
-                                if (
-                                    neighbourX < 0 || 
-                                    neighbourY < 0 ||
-                                    neighbourX >= regionWidth || 
-                                    neighbourY >= regionHeight
-                                ) {
-                                    continue;
-                                }
-
-                                if (dungeonMap.at(region.left + neighbourX, region.top + neighbourY) == TileType::RoomFloor) { 
-                                    ++neighbourFloorCount;
-                                } 
-                            }
+                            const TileType* row = center + dy * dungeonMap.width;
+                        
+                            neighbourFloorCount +=
+                                (row[-1] == TileType::RoomFloor) +
+                                (row[0] == TileType::RoomFloor) +
+                                (row[1] == TileType::RoomFloor);
                         }
 
-                        if (neighbourFloorCount <= 3) {
-                            tileBuffer.at(x, y) = TileType::Wall; 
-                        } else if (neighbourFloorCount >= 5) {
-                            tileBuffer.at(x, y) = TileType::RoomFloor; 
-                        } else {
-                            tileBuffer.at(x, y) = dungeonMap.at(region.left + x, region.top + y); 
-                        }
+                        tileBuffer.at(x, y) = neighbourFloorCount >= 5 ? TileType::RoomFloor : TileType::Wall;
                     }
                 }
 
